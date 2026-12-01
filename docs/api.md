@@ -42,6 +42,7 @@ Any non-2xx response has this body:
 |--------|---------------------|------|
 | 400    | `empty_video`       | Uploaded file is empty. |
 | 400    | `bad_history`       | `history` is not a JSON array of strings. |
+| 400    | `bad_clip`          | Clip (after conversion to 25 fps) is shorter than 0.5 s or longer than 15 s. |
 | 422    | `bad_video`         | ffmpeg could not read/convert the clip. |
 | 422    | `no_face`           | No face detected in any frame of the clip (`engine.FaceNotFoundError`). Ask the user to face the camera and retry. |
 | 500    | `transcribe_failed` | The model raised an error. |

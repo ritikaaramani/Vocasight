@@ -1,5 +1,8 @@
-# Backend API (mock + real). The real endpoint also needs engine/ deps (see engine/README.md)
-# and ffmpeg on PATH.
+# Backend API (mock + real).
+# The real backend runs in the ~/.venvs/vocasight env (Python 3.10) next to the engine deps
+# (see engine/README.md) and needs ffmpeg/ffprobe on PATH. Install there with:
+#   ~/.venvs/vocasight/Scripts/python -m pip install -r backend/requirements.txt
+# Tested: fastapi 0.162.5, uvicorn 0.54.0, python-multipart 0.0.32.
 fastapi>=0.110
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9
