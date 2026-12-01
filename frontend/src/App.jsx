@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { API_BASE_URL, ApiError, health, transcribeClip } from "./api.js";
+import { AudioLines, CircleAlert, Ear, MessageSquare, Mic, MoveHorizontal, ScanFace, Smile, Square, Sun, X } from "lucide-react";
 
 const MAX_SECONDS = 15;
 // The backend rejects clips over 15.0 s (measured after conversion) and MediaRecorder adds a
@@ -12,10 +13,10 @@ const SpeechRecognition =
   typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
 const TIPS = [
-  ["🙂", "Face the camera", "Keep your whole face in the frame."],
-  ["💡", "Light in front", "A lamp or window in front of you, not behind."],
-  ["↔️", "Arm's length", "About 50–70 cm from the camera."],
-  ["👄", "Natural lip movement", "Speak normally, one short sentence at a time."],
+  [ScanFace, "Face the camera", "Keep your whole face in the frame."],
+  [Sun, "Light in front", "A lamp or window in front of you, not behind."],
+  [MoveHorizontal, "Arm's length", "About 50–70 cm from the camera."],
+  [Smile, "Natural lip movement", "Speak normally, one short sentence at a time."],
 ];
 
 const ERRORS = {
@@ -250,10 +251,12 @@ export default function App() {
     <div className="app">
       <header>
         <div className="brand">
+          <span className="brand-mark" aria-hidden="true"><AudioLines /></span>
           <h1>VocaSight</h1>
           <span className="tagline">Lip reading → text → speech</span>
         </div>
         <span className={`pill ${backend}`} title={API_BASE_URL}>
+          <span className="pill-dot" aria-hidden="true" />
           {{ checking: "Connecting…", real: "Lip-reading model online", mock: "Mock backend", offline: "Backend offline" }[backend]}
         </span>
       </header>
@@ -291,7 +294,8 @@ export default function App() {
               onClick={recording ? stopRecording : startRecording}
               disabled={!!camError || reading}
             >
-              {recording ? "■ Stop" : reading ? "Reading lips…" : "● Record"}
+              {recording ? <Square aria-hidden="true" /> : <Mic aria-hidden="true" />}
+              {recording ? "Stop" : reading ? "Reading lips…" : "Record"}
             </button>
             <button
               className={`listen ${listening ? "on" : ""}`}
@@ -299,25 +303,27 @@ export default function App() {
               disabled={!SpeechRecognition || recording}
               title={SpeechRecognition ? "The other person speaks; their words appear in the chat" : "Speech recognition needs Chrome or Edge"}
             >
-              {listening ? "🎙 Listening… (tap to stop)" : "🎙 Listen"}
+              <Ear aria-hidden="true" />
+              {listening ? "Listening… (tap to stop)" : "Listen"}
             </button>
           </div>
 
           {error && (
             <div className="error" role="alert">
-              <div>
+              <CircleAlert className="error-icon" aria-hidden="true" />
+              <div className="error-body">
                 <strong>{error.title}</strong>
                 <p>{error.hint}</p>
                 {error.detail && <small>{error.detail}</small>}
               </div>
-              <button className="close" onClick={() => setError(null)} aria-label="Dismiss">✕</button>
+              <button className="close" onClick={() => setError(null)} aria-label="Dismiss"><X aria-hidden="true" /></button>
             </div>
           )}
 
           <ul className="tips">
-            {TIPS.map(([icon, title, text]) => (
+            {TIPS.map(([Icon, title, text]) => (
               <li key={title}>
-                <span className="icon">{icon}</span>
+                <span className="icon"><Icon aria-hidden="true" /></span>
                 <span><strong>{title}.</strong> {text}</span>
               </li>
             ))}
@@ -325,8 +331,10 @@ export default function App() {
         </section>
 
         <section className="chat" aria-live="polite">
+          <h2 className="chat-title">Conversation</h2>
           {messages.length === 0 && !reading && !interim && (
             <div className="empty">
+              <MessageSquare className="empty-icon" aria-hidden="true" />
               <p><strong>Press Record</strong>, say one short sentence, then press Stop.</p>
               <p>The other person can press <strong>Listen</strong> to reply by voice.</p>
             </div>
