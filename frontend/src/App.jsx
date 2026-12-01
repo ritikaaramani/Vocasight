@@ -53,14 +53,6 @@ function toSentence(guess) {
   return s + (QUESTION_START.test(norm(guess)) ? "?" : ".");
 }
 
-function speak(text) {
-  if (!text || !window.speechSynthesis) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "en-US";
-  window.speechSynthesis.speak(u);
-}
-
 const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 
 let nextId = 1;
@@ -149,7 +141,6 @@ export default function App() {
   function startRecording() {
     if (!streamRef.current || phase !== "idle") return;
     setError(null);
-    window.speechSynthesis?.cancel();
     chunksRef.current = [];
     const mimeType = pickMimeType();
     // The stream itself is not mirrored; only the <video> preview is (CSS). The backend gets real orientation.
@@ -185,7 +176,7 @@ export default function App() {
     try {
       const r = await transcribeClip(blob, history());
       // corrected === raw means the LLM step was skipped or failed (backend falls back to
-      // nbest[0]); still show and speak it as a proper sentence.
+      // nbest[0]); still show it as a proper sentence.
       const corrected = r.corrected === r.raw ? toSentence(r.raw) : r.corrected;
       const msg = {
         id: nextId++,
@@ -198,7 +189,6 @@ export default function App() {
         totalTime: (performance.now() - t0) / 1000,
       };
       setMessages((m) => [...m, msg]);
-      speak(msg.text);
     } catch (e) {
       setError(friendlyError(e));
     } finally {
@@ -208,7 +198,6 @@ export default function App() {
 
   function pickGuess(id, sentence) {
     setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, text: sentence } : m)));
-    speak(sentence);
   }
 
   function toggleListen() {
@@ -218,7 +207,6 @@ export default function App() {
       return;
     }
     setError(null);
-    window.speechSynthesis?.cancel();
     const rec = new SpeechRecognition();
     rec.lang = "en-US";
     rec.interimResults = true;
@@ -398,7 +386,6 @@ function MyMessage({ m, onPick }) {
         </div>
       )}
       <div className="meta">
-        <button className="replay" onClick={() => speak(m.text)} title="Speak again">🔊 Replay</button>
         <span>model {m.modelTime.toFixed(1)} s · total {m.totalTime.toFixed(1)} s</span>
       </div>
     </div>
