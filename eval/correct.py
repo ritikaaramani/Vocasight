@@ -1,68 +1,92 @@
-"""LLM post-correction of raw lip-reading output (owner: Person B).
+"""LLM post-correction of lip-reading output (owner: Person B).
 
-    correct(raw: str, history: list[str]) -> str
+    correct(nbest: list[str], history: list[str]) -> str
 
-Lip reading confuses visually similar words ("pat"/"bat"/"mat"). An LLM, given
-the conversation so far, fixes the sentence to what was most likely said.
+Lip reading confuses words that look alike on the lips (p/b/m, f/v, t/d/n...). Given the
+engine's ranked n-best guesses and the recent conversation, an LLM picks the most likely
+guess (or minimally repairs it) and returns it as a normal sentence.
 
-The API key is read from the LLM_API_KEY env var. With no key set, or on any
-provider error, the raw text is returned unchanged so the pipeline never breaks.
-Swap providers by implementing the Provider protocol and changing get_provider().
+Provider: Groq, model openai/gpt-oss-20b (fast/cheap production model; checked 2026-12-01,
+the Llama 3.x models were retired 2026-08-16). Override with LLM_MODEL in .env.
+Key: LLM_API_KEY in the repo-root .env (or the environment).
+
+Never breaks the pipeline: with no key, on any error, or after a 3 s deadline it returns
+nbest[0] unchanged.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
+import functools
+import logging
 import os
+import re
+from pathlib import Path
 from typing import Protocol
 
 API_KEY_ENV = "LLM_API_KEY"
+MODEL_ENV = "LLM_MODEL"
+DEFAULT_MODEL = "openai/gpt-oss-20b"
+TIMEOUT_S = 3.0
 MAX_HISTORY = 5
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
-SYSTEM_PROMPT = (
-    "You correct the output of a lip-reading model. Its transcripts are lowercase, have no "
-    "punctuation, and often swap words that look alike on the lips (p/b/m, f/v, t/d/n). "
-    "Given the recent conversation and the raw transcript, reply with only the single "
-    "everyday sentence the speaker most likely said, with normal capitalisation and "
-    "punctuation. Change as little as possible; if the raw text already makes sense, return it."
-)
+log = logging.getLogger("uvicorn.error.vocasight.correct")
+
+SYSTEM_PROMPT = """\
+You fix the output of a lip-reading model. You get the recent conversation and a ranked \
+list of the model's guesses for one spoken sentence (best first). The guesses are \
+lowercase, unpunctuated, and may contain errors between words that look the same on the \
+lips: p/b/m, f/v, t/d/n, k/g, s/z, ch/j/sh, and similar.
+
+Use the conversation to choose the guess the speaker most likely said. If no guess fits, \
+minimally repair the best one by swapping look-alike sounds. Do not add new meaning, \
+extra words, or commentary, and do not answer the speaker.
+
+Reply with only that one sentence, in normal sentence case with punctuation."""
 
 
 class Provider(Protocol):
     def complete(self, system: str, user: str) -> str: ...
 
 
-class AnthropicProvider:
-    """Claude via the official Anthropic SDK."""
+class GroqProvider:
+    """Groq chat completions (OpenAI-compatible) via the official `groq` SDK."""
 
-    model = "claude-opus-5-5"
+    def __init__(self, api_key: str, model: str):
+        from groq import Groq  # lazy: the module imports fine without the SDK
 
-    def __init__(self, api_key: str):
-        import anthropic  # imported lazily so the module imports without the SDK installed
-
-        self._client = anthropic.Anthropic(api_key=api_key)
+        # No retries: one attempt has to fit in the 3 s budget.
+        self._client = Groq(api_key=api_key, timeout=TIMEOUT_S, max_retries=0)
+        self.model = model
 
     def complete(self, system: str, user: str) -> str:
-        response = self._client.beta.messages.create(
+        resp = self._client.chat.completions.create(
             model=self.model,
-            max_tokens=1024,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            output_config={"effort": "low"},
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            temperature=0,
+            seed=0,
+            max_completion_tokens=512,  # includes the (hidden) reasoning tokens
+            reasoning_effort="low",     # gpt-oss is a reasoning model; keep it fast
+            include_reasoning=False,
         )
-        if response.stop_reason == "refusal":
-            raise RuntimeError("model declined")
-        return "".join(b.text for b in response.content if b.type == "text").strip()
+        return resp.choices[0].message.content or ""
 
 
+@functools.lru_cache(maxsize=1)
 def _load_dotenv() -> None:
-    """Pick up LLM_API_KEY from the repo's .env if python-dotenv is installed."""
+    """Read the repo-root .env once (does not override variables already set)."""
     try:
         from dotenv import load_dotenv
     except ImportError:
         return
-    load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
+    load_dotenv(REPO_ROOT / ".env")
+
+
+@functools.lru_cache(maxsize=4)
+def _provider(key: str, model: str) -> Provider:
+    # Cached so the HTTP connection is reused across requests.
+    return GroqProvider(key, model)
 
 
 def get_provider() -> Provider | None:
@@ -70,31 +94,66 @@ def get_provider() -> Provider | None:
     key = os.environ.get(API_KEY_ENV, "").strip()
     if not key:
         return None
-    return AnthropicProvider(key)
+    return _provider(key, os.environ.get(MODEL_ENV, "").strip() or DEFAULT_MODEL)
 
 
-def build_prompt(raw: str, history: list[str]) -> str:
-    recent = history[-MAX_HISTORY:]
-    context = "\n".join(f"- {h}" for h in recent) if recent else "(none)"
-    return f"Recent conversation:\n{context}\n\nRaw transcript: {raw}"
+def build_prompt(nbest: list[str], history: list[str]) -> str:
+    recent = [h for h in history[-MAX_HISTORY:] if h.strip()]
+    context = "\n".join(f"- {h}" for h in recent) if recent else "(no previous messages)"
+    guesses = "\n".join(f"{i}. {g}" for i, g in enumerate(nbest, 1))
+    return f"Recent conversation (oldest first):\n{context}\n\nLip-reading guesses (best first):\n{guesses}"
 
 
-def correct(raw: str, history: list[str]) -> str:
-    if not raw.strip():
-        return raw
+def _words(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9' ]+", " ", text.lower()).split()
+
+
+def _clean(reply: str, nbest: list[str]) -> str | None:
+    """Single-line sentence from the reply, or None if it doesn't look like a correction."""
+    lines = [ln.strip() for ln in reply.strip().splitlines() if ln.strip()]
+    if not lines:
+        return None
+    text = lines[0].strip().strip('"').strip()
+    text = re.sub(r"^\d+[.)]\s*", "", text)  # "2. I would like..." -> "I would like..."
+    # Guard against the model answering/rambling instead of correcting.
+    if len(_words(text)) > max(len(_words(g)) for g in nbest) + 2:
+        return None
+    return text or None
+
+
+def _call_with_deadline(provider: Provider, user: str) -> str:
+    """Hard 3 s wall-clock limit (the SDK timeout is per network phase, not total)."""
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        return pool.submit(provider.complete, SYSTEM_PROMPT, user).result(timeout=TIMEOUT_S)
+    finally:
+        pool.shutdown(wait=False)  # don't block on a hung call; it dies with its timeout
+
+
+def correct(nbest: list[str], history: list[str]) -> str:
+    nbest = [g for g in nbest if g and g.strip()]
+    if not nbest:
+        return ""
     provider = get_provider()
     if provider is None:
-        return raw
+        return nbest[0]
     try:
-        fixed = provider.complete(SYSTEM_PROMPT, build_prompt(raw, history))
+        reply = _call_with_deadline(provider, build_prompt(nbest, history))
+    except concurrent.futures.TimeoutError:
+        log.warning("[correct] LLM timed out after %.1f s; returning nbest[0]", TIMEOUT_S)
+        return nbest[0]
     except Exception as exc:  # never break the pipeline on an LLM failure
-        print(f"[correct] LLM call failed, returning raw text: {exc}")
-        return raw
-    return fixed or raw
+        log.warning("[correct] LLM call failed (%s: %s); returning nbest[0]", type(exc).__name__, exc)
+        return nbest[0]
+    fixed = _clean(reply, nbest)
+    if fixed is None:
+        log.warning("[correct] unusable LLM reply %r; returning nbest[0]", reply[:200])
+        return nbest[0]
+    return fixed
 
 
 if __name__ == "__main__":
     import sys
 
-    text = " ".join(sys.argv[1:]) or "can i half some wader"
-    print(correct(text, []))
+    guesses = sys.argv[1:] or ["can i half some wader", "can i have some wader", "can i have some water"]
+    print(correct(guesses, []))

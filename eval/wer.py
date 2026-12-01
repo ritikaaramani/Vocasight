@@ -64,7 +64,7 @@ def main() -> None:
                "raw": normalize(out["raw"]), "time_taken": out["time_taken"]}
         row["wer_raw"] = jiwer.wer(row["ref"], row["raw"]) if row["raw"] else 1.0
         if args.corrected:
-            fixed = correct(out["raw"], history[c["speaker"]])
+            fixed = correct(out["nbest"], history[c["speaker"]])
             history[c["speaker"]].append(fixed)
             row["corrected"] = normalize(fixed)
             row["wer_corrected"] = jiwer.wer(row["ref"], row["corrected"]) if row["corrected"] else 1.0

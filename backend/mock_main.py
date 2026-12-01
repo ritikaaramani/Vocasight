@@ -23,12 +23,28 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# (nbest best-first, corrected). raw == nbest[0], like the real engine.
 _DUMMY = itertools.cycle(
     [
-        ("how are you doing today", "How are you doing today?"),
-        ("can i have some water", "Can I have some water?"),
-        ("see you tomorrow morning", "See you tomorrow morning."),
-        ("i am feeling tired", "I am feeling tired."),
+        (
+            ["how are you doing today", "how are you doing to day", "how are you going today",
+             "how are you doing the day", "who are you doing today"],
+            "How are you doing today?",
+        ),
+        (
+            ["can i half some wader", "can i have some wader", "can i half some water",
+             "can i have some water", "can i half the wader"],
+            "Can I have some water?",
+        ),
+        (
+            ["see you tomorrow morning", "see you tomorrow mourning", "see you to morrow morning",
+             "see your tomorrow morning"],
+            "See you tomorrow morning.",
+        ),
+        (
+            ["i am feeling tied", "i am feeling tired", "i am peeling tired"],
+            "I am feeling tired.",
+        ),
     ]
 )
 
@@ -48,8 +64,8 @@ async def transcribe_endpoint(video: UploadFile = File(...), history: str | None
         )
     delay = random.uniform(0.5, 1.0)
     await asyncio.sleep(delay)
-    raw, corrected = next(_DUMMY)
-    return {"raw": raw, "corrected": corrected, "time_taken": round(delay, 3)}
+    nbest, corrected = next(_DUMMY)
+    return {"raw": nbest[0], "nbest": nbest, "corrected": corrected, "time_taken": round(delay, 3)}
 
 
 if __name__ == "__main__":
