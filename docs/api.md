@@ -15,12 +15,18 @@ Request: `multipart/form-data`
 Response `200 application/json`:
 
 ```json
-{ "raw": "can i half some wader", "corrected": "Can I have some water?", "time_taken": 1.84 }
+{
+  "raw": "can i half some wader",
+  "nbest": ["can i half some wader", "can i have some wader", "can i half some water", "can i have some water", "can i half the wader"],
+  "corrected": "Can I have some water?",
+  "time_taken": 1.84
+}
 ```
 
 | Field        | Type  | Meaning |
 |--------------|-------|---------|
-| `raw`        | str   | Lip-reading model output (lowercase, no punctuation). |
+| `raw`        | str   | Lip-reading model output (lowercase, no punctuation). Always equals `nbest[0]`. |
+| `nbest`      | str[] | Up to 5 distinct beam-search hypotheses, best first (same format as `raw`). Useful context for the LLM correction. |
 | `corrected`  | str   | After LLM correction. Equals `raw` if no `LLM_API_KEY` is set. |
 | `time_taken` | float | Seconds spent in `engine.transcribe` (model inference only). |
 
@@ -37,6 +43,7 @@ Any non-2xx response has this body:
 | 400    | `empty_video`       | Uploaded file is empty. |
 | 400    | `bad_history`       | `history` is not a JSON array of strings. |
 | 422    | `bad_video`         | ffmpeg could not read/convert the clip. |
+| 422    | `no_face`           | No face detected in any frame of the clip (`engine.FaceNotFoundError`). Ask the user to face the camera and retry. |
 | 500    | `transcribe_failed` | The model raised an error. |
 | 503    | `model_not_ready`   | Engine not wired in yet / weights missing. |
 
