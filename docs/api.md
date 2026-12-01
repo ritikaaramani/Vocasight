@@ -27,7 +27,7 @@ Response `200 application/json`:
 |--------------|-------|---------|
 | `raw`        | str   | Lip-reading model output (lowercase, no punctuation). Always equals `nbest[0]`. |
 | `nbest`      | str[] | Up to 5 distinct beam-search hypotheses, best first (same format as `raw`). Useful context for the LLM correction. |
-| `corrected`  | str   | After LLM correction. Equals `raw` if no `LLM_API_KEY` is set. |
+| `corrected`  | str   | LLM's pick/minimal repair of `nbest` using `history`, in sentence case with punctuation. Equals `raw` if no `LLM_API_KEY` is set or the LLM fails or takes over 3 s. |
 | `time_taken` | float | Seconds spent in `engine.transcribe` (model inference only). |
 
 ## Errors

@@ -165,7 +165,7 @@ async def transcribe_endpoint(video: UploadFile = File(...), history: str | None
             return error(500, "transcribe_failed", f"{type(exc).__name__}: {exc}")
 
     t0 = time.perf_counter()
-    corrected = await asyncio.to_thread(correct, result["raw"], past)
+    corrected = await asyncio.to_thread(correct, result["nbest"], past)
     log.info("clip %.2f s -> %r (engine %.2f s) -> %r (LLM %.2f s)", dur, result["raw"],
              result["time_taken"], corrected, time.perf_counter() - t0)
     return {

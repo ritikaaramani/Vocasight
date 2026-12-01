@@ -1,5 +1,5 @@
 # Data collection + evaluation + LLM correction
 opencv-python>=4.9
 jiwer>=3.0
-anthropic>=0.70
+groq>=1.0          # eval/correct.py (tested 1.7.0)
 python-dotenv>=1.0

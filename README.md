@@ -7,7 +7,7 @@ shows it in a chat and speaks it aloud. The other person can reply by voice ("Li
 ```
 browser (React) ──video clip──► FastAPI /transcribe ──► ffmpeg 25 fps ──► engine.transcribe (Auto-AVSR)
       ▲                                                                         │
-      └──── {raw, corrected, time_taken} ◄──── eval.correct (LLM) ◄────────────┘
+      └─ {raw, nbest, corrected, time_taken} ◄── eval.correct (LLM) ◄──────────┘
 ```
 
 ## Folders and owners
@@ -48,10 +48,10 @@ Use Chrome or Edge (needed for the Listen button's SpeechRecognition).
 
 Follow [`engine/README.md`](engine/README.md) (Python 3.10, Auto-AVSR, models, ffmpeg), then:
 
-```bash
-pip install -r backend/requirements.txt
-cp .env.example .env              # optional: set LLM_API_KEY for correction
-python backend/main.py
+```powershell
+~/.venvs/vocasight/Scripts/python -m pip install -r backend/requirements.txt
+cp .env.example .env              # optional: set LLM_API_KEY (Groq, gsk_...) for correction
+.\run_backend.ps1                 # activates ~/.venvs/vocasight, loads the model once, serves :8000
 ```
 
 ## Evaluation
