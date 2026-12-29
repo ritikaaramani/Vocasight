@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { API_BASE_URL, ApiError, health, transcribeClip } from "./api.js";
+import Metrics from "./Metrics.jsx";
 import { AudioLines, CircleAlert, Ear, MessageSquare, Mic, MoveHorizontal, ScanFace, Smile, Square, Sun, X } from "lucide-react";
 
 const MAX_SECONDS = 15;
@@ -68,6 +69,7 @@ export default function App() {
   const chatEndRef = useRef(null);
   const startedAtRef = useRef(0);
 
+  const [tab, setTab] = useState("live"); // "live" | "metrics"
   const [camError, setCamError] = useState("");
   const [phase, setPhase] = useState("idle"); // idle | recording | reading
   const [elapsed, setElapsed] = useState(0);
@@ -261,7 +263,15 @@ export default function App() {
         </span>
       </header>
 
-      <main>
+      <nav className="tabs" role="tablist" aria-label="View">
+        <button role="tab" id="tab-live" aria-selected={tab === "live"} aria-controls="panel-live" className={tab === "live" ? "active" : ""} onClick={() => setTab("live")}>Lip reading</button>
+        <button role="tab" id="tab-metrics" aria-selected={tab === "metrics"} aria-controls="panel-metrics" className={tab === "metrics" ? "active" : ""} onClick={() => setTab("metrics")}>Metrics &amp; comparison</button>
+      </nav>
+
+      {tab === "metrics" && <div id="panel-metrics" role="tabpanel" aria-labelledby="tab-metrics"><Metrics /></div>}
+
+      {/* Kept mounted while hidden so the camera stream and chat survive a tab switch. */}
+      <main id="panel-live" role="tabpanel" aria-labelledby="tab-live" hidden={tab !== "live"}>
         <section className="left">
           <div className={`camera ${recording ? "is-recording" : ""}`}>
             {camError ? (
