@@ -336,10 +336,6 @@ main[hidden] { display: none; }
 .how-hero-orbit { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; background: #fff; border: 1px solid #ebe7f2; color: var(--accent-deep); font-size: 11px; font-weight: 800; letter-spacing: 0.08em; white-space: nowrap; }
 .how-hero-orbit span { padding: 10px; border-radius: 12px; background: var(--accent-tint); }
 .how-hero-orbit b { color: #aaa2b7; font-size: 18px; }
-.how-model-tabs { display: flex; gap: 7px; margin-bottom: 20px; padding: 5px; border: 1px solid #ebe7f2; border-radius: 16px; background: #f8f6fb; }
-.how-model-tabs button { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 12px; color: var(--ink-muted); font-size: 13px; font-weight: 700; text-align: left; }
-.how-model-tabs button.active { color: var(--accent-deep); background: #fff; box-shadow: 0 2px 8px rgba(50, 30, 80, 0.08); }
-.how-model-tabs button small { font-size: 11px; font-weight: 500; opacity: 0.8; }
 .flow-card { padding: 18px 22px 22px; }
 .how-section-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 20px; }
 .how-section-heading h2 { margin: 3px 0 0; font-size: 21px; letter-spacing: -0.025em; }

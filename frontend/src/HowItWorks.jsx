@@ -54,7 +54,7 @@ const ANN_STEPS = [
     title: "Classify a phrase",
     short: "Features → phrase scores",
     tag: "DENSE HEAD · SOFTMAX",
-    detail: "A dropout layer and final linear classifier produce one score per phrase in the selected vocabulary. Softmax turns those scores into confidence values; the app ranks the top three. This ANN can only choose a phrase it was configured with, unlike the open-vocabulary Auto-AVSR model.",
+    detail: "A dropout layer and final linear classifier produce one score per phrase in the selected vocabulary. Softmax turns those scores into confidence values; the app ranks the top three. The ANN can only choose from its configured phrase list.",
     facts: ["One output class per configured phrase", "Top three guesses with confidence", "Confidence threshold is 0.60"],
   },
   {
@@ -66,61 +66,9 @@ const ANN_STEPS = [
   },
 ];
 
-const AVSR_STEPS = [
-  {
-    title: "Capture a silent video",
-    short: "Camera → clip",
-    tag: "IN YOUR BROWSER",
-    detail: "The current app records the camera stream with audio turned off. Its preview is mirrored for comfort, but the uploaded recording keeps its normal orientation. Recording stops at 14.5 seconds so it stays under the server’s 15-second limit.",
-    facts: ["640 × 480 ideal camera size", "Video only; no audio track", "WebM or MP4 upload"],
-  },
-  {
-    title: "Send the clip",
-    short: "Clip → API",
-    tag: "UPLOAD",
-    detail: "When you press Stop, the browser sends the video to POST /transcribe. It also sends up to five recent conversation messages as text context for the optional correction step.",
-    facts: ["One video file per request", "Recent context is text", "The API checks that the upload is not empty"],
-  },
-  {
-    title: "Standardize the video",
-    short: "Video → 25 fps",
-    tag: "FFMPEG",
-    detail: "The current real backend converts the upload to an H.264 MP4 at 25 frames per second, removes audio, and checks that the clip is between 0.5 and 15 seconds.",
-    facts: ["25 frames per second", "H.264 MP4 · no audio", "0.5–15 second duration"],
-  },
-  {
-    title: "Find face and mouth",
-    short: "Frames → mouth video",
-    tag: "MEDIAPIPE",
-    detail: "MediaPipe detects the face and landmarks across frames. The AVSR data loader uses those landmarks to prepare the mouth-region video that the visual speech model reads.",
-    facts: ["Face landmarks across frames", "Mouth-region video for the model", "No face → clear retry message"],
-  },
-  {
-    title: "Read lip movements",
-    short: "Mouth video → words",
-    tag: "AUTO-AVSR",
-    detail: "The current real backend runs the visual-only Auto-AVSR model. Beam-search decoding with an English language model produces up to five ranked text guesses. This pipeline does not use the prototype’s explicit grayscale 88 × 88 crop step.",
-    facts: ["Visual-only; no speech audio", "Open-vocabulary sentence decoding", "Up to five ranked guesses"],
-  },
-  {
-    title: "Correct and show",
-    short: "Guesses → sentence",
-    tag: "OPTIONAL CORRECTION",
-    detail: "If configured, an LLM receives the ranked text guesses and recent text context to choose a plausible guess or make a small repair. If unavailable, it falls back to the model’s top guess. The conversation shows the result and alternate guesses.",
-    facts: ["Correction uses text, not the video", "Falls back to the top model guess", "You can choose an alternate guess"],
-  },
-];
-
 export default function HowItWorks() {
-  const [pipelineId, setPipelineId] = useState("ann");
   const [selected, setSelected] = useState(0);
-  const steps = pipelineId === "ann" ? ANN_STEPS : AVSR_STEPS;
-  const step = steps[selected];
-
-  function selectPipeline(id) {
-    setPipelineId(id);
-    setSelected(0);
-  }
+  const step = ANN_STEPS[selected];
 
   return (
     <div className="how-page">
@@ -128,24 +76,19 @@ export default function HowItWorks() {
         <div className="how-hero-copy">
           <span className="how-kicker">BEHIND THE SCENES</span>
           <h2>From lip movement to text</h2>
-          <p>Choose the model and follow the frames all the way through to the predicted phrase.</p>
+          <p>Follow each frame from the webcam through the CNN, temporal model, and phrase classifier.</p>
         </div>
         <div className="how-hero-orbit" aria-hidden="true"><span>VIDEO</span><b>→</b><span>TEXT</span></div>
       </section>
 
       <section className="mcard flow-card">
-        <div className="how-model-tabs" role="tablist" aria-label="Model pipeline">
-          <button id="pipeline-ann" role="tab" aria-selected={pipelineId === "ann"} className={pipelineId === "ann" ? "active" : ""} onClick={() => selectPipeline("ann")}>ANN prototype <small>ResNet-18 + BiLSTM</small></button>
-          <button id="pipeline-avsr" role="tab" aria-selected={pipelineId === "avsr"} className={pipelineId === "avsr" ? "active" : ""} onClick={() => selectPipeline("avsr")}>Current app <small>Auto-AVSR</small></button>
-        </div>
-
-        <div className="how-section-heading"><div><span className="how-kicker">{pipelineId === "ann" ? "CNN + TEMPORAL ANN" : "OPEN-VOCABULARY AVSR"}</span><h2>{pipelineId === "ann" ? "The full prototype pipeline" : "The current app pipeline"}</h2></div><span className="flow-read-direction">Select a step for detail →</span></div>
-        <div className={`flow-grid ${steps.length > 6 ? "many-steps" : ""}`} aria-label="Lip-reading pipeline">
-          {steps.map((item, index) => (
+        <div className="how-section-heading"><div><span className="how-kicker">GENERATION 1 · CNN + TEMPORAL ANN</span><h2>The full prototype pipeline</h2></div><span className="flow-read-direction">Select a step for detail →</span></div>
+        <div className="flow-grid many-steps" aria-label="ANN lip-reading pipeline">
+          {ANN_STEPS.map((item, index) => (
             <button key={item.title} className={`flow-step ${selected === index ? "selected" : ""}`} onClick={() => setSelected(index)} aria-pressed={selected === index} aria-label={`Step ${index + 1}: ${item.title}`}>
               <span className="flow-node">{String(index + 1).padStart(2, "0")}</span>
               <span className="flow-step-copy"><strong>{item.title}</strong><small>{item.short}</small></span>
-              {index < steps.length - 1 && <span className="flow-arrow" aria-hidden="true">›</span>}
+              {index < ANN_STEPS.length - 1 && <span className="flow-arrow" aria-hidden="true">›</span>}
             </button>
           ))}
         </div>
@@ -158,28 +101,23 @@ export default function HowItWorks() {
 
       <section className="how-two-cards">
         <article className="mcard how-info-card">
-          <span className="how-kicker">{pipelineId === "ann" ? "YES — THIS PIPELINE USES GRAYSCALE" : "THIS MODEL PATH IS DIFFERENT"}</span>
-          <h2>{pipelineId === "ann" ? "Color frame in, grayscale mouth crop out" : "Auto-AVSR keeps the video sequence"}</h2>
-          <p>{pipelineId === "ann" ? "The prototype uses color frames to locate the lips, then converts each frame to grayscale before taking the 88 × 88 mouth crop. The ResNet-18 input is one grayscale channel." : "The current Auto-AVSR backend uses its face detector and data loader to prepare the mouth video sequence. Its implementation does not use the prototype’s explicit grayscale 88 × 88 crop path."}</p>
-          <div className="format-chips">{(pipelineId === "ann" ? ["COLOR FRAME", "GRAYSCALE", "88 × 88 CROP"] : ["VIDEO SEQUENCE", "FACE LANDMARKS", "AUTO-AVSR"]).map((item) => <span key={item}>{item}</span>)}</div>
+          <span className="how-kicker">YES — THIS PIPELINE USES GRAYSCALE</span>
+          <h2>Color frame in, grayscale mouth crop out</h2>
+          <p>The prototype uses color frames to locate the lips, then converts each frame to grayscale before taking the 88 × 88 mouth crop. The ResNet-18 input is one grayscale channel.</p>
+          <div className="format-chips"><span>COLOR FRAME</span><span>GRAYSCALE</span><span>88 × 88 CROP</span></div>
         </article>
         <article className="mcard how-info-card">
-          <span className="how-kicker">{pipelineId === "ann" ? "ANN OUTPUT" : "CURRENT APP OUTPUT"}</span>
-          <h2>{pipelineId === "ann" ? "A fixed list of phrases" : "Several possible sentences"}</h2>
-          {pipelineId === "ann" ? (
-            <><p>The classifier scores only the phrases in its configured class list, then returns the top three with confidence. It cannot produce a phrase outside that list.</p><div className="guess-stack" aria-label="Example ranked phrase classes"><span><b>1</b> I need water</span><span><b>2</b> I need the bathroom</span><span><b>3</b> Call for help</span></div></>
-          ) : (
-            <><p>The current model returns up to five ranked text guesses. The optional correction step uses those guesses and recent text context.</p><div className="guess-stack" aria-label="Example ranked guesses"><span><b>1</b> can i have some water</span><span><b>2</b> can i half some water</span><span><b>3</b> can i have some wader</span></div></>
-          )}
+          <span className="how-kicker">ANN OUTPUT</span>
+          <h2>A fixed list of phrases</h2>
+          <p>The classifier scores only the phrases in its configured class list, then returns the top three with confidence. It cannot produce a phrase outside that list.</p>
+          <div className="guess-stack" aria-label="Example ranked phrase classes"><span><b>1</b> I need water</span><span><b>2</b> I need the bathroom</span><span><b>3</b> Call for help</span></div>
         </article>
       </section>
 
-      {pipelineId === "ann" && (
-        <section className="mcard viva-card">
-          <span className="how-kicker">VIVA SUMMARY · GENERATION 1</span>
-          <p>“We used ResNet-18 as a frozen CNN feature extractor. It converted each mouth-frame crop into a 512-dimensional feature vector. The trainable, two-layer BiLSTM learned temporal patterns across those features, and a classifier selected a phrase from our configured vocabulary.”</p>
-        </section>
-      )}
+      <section className="mcard viva-card">
+        <span className="how-kicker">VIVA SUMMARY · GENERATION 1</span>
+        <p>“We used ResNet-18 as a frozen CNN feature extractor. It converted each mouth-frame crop into a 512-dimensional feature vector. The trainable, two-layer BiLSTM learned temporal patterns across those features, and a classifier selected a phrase from our configured vocabulary.”</p>
+      </section>
     </div>
   );
 }
