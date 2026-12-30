@@ -32,6 +32,8 @@ export const OLD_MODEL = [
 ];
 
 // Per-clip results for the new model (normalised: lowercase, no punctuation).
+// Manual review rubric: intentPreserved is for a non-exact output that keeps the central
+// request or statement. It is a human judgment over these saved outputs, not a model score.
 export const CLIPS = [
   {
     "ref": "how are you doing today",
@@ -67,13 +69,17 @@ export const CLIPS = [
     "ref": "thank you so much",
     "raw": "thank you so much for your help",
     "corrected": "thank you so much for your help",
-    "inTop5": true
+    "inTop5": true,
+    "intentPreserved": true,
+    "intentReason": "Same gratitude; adds a reason for the thanks."
   },
   {
     "ref": "i need to see a doctor",
     "raw": "i need to see a doctor right now",
     "corrected": "i need to see a doctor right now",
-    "inTop5": false
+    "inTop5": false,
+    "intentPreserved": true,
+    "intentReason": "Same doctor request; adds urgency."
   },
   {
     "ref": "where is the bathroom",
@@ -91,7 +97,9 @@ export const CLIPS = [
     "ref": "can you help me please",
     "raw": "can you please help me now",
     "corrected": "can you please help me now",
-    "inTop5": false
+    "inTop5": false,
+    "intentPreserved": true,
+    "intentReason": "Same request for help; adds urgency."
   },
   {
     "ref": "see you tomorrow morning",
@@ -151,7 +159,9 @@ export const CLIPS = [
     "ref": "open the window please",
     "raw": "can you open the window for me",
     "corrected": "can you open the window for me",
-    "inTop5": false
+    "inTop5": false,
+    "intentPreserved": true,
+    "intentReason": "Same request to open the window, rephrased politely."
   },
   {
     "ref": "good morning everyone",

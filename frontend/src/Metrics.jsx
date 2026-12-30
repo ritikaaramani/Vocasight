@@ -2,6 +2,15 @@ import { CLIPS, NEW_MODEL as N, OLD_MODEL } from "./metrics.js";
 
 const pct = (x, d = 0) => `${(x * 100).toFixed(d)}%`;
 
+function wilson(k, n) {
+  const z = 1.96;
+  const p = k / n;
+  const scale = 1 + (z * z) / n;
+  const center = (p + (z * z) / (2 * n)) / scale;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / scale;
+  return [Math.max(0, center - half), Math.min(1, center + half)];
+}
+
 // Horizontal bar with a 95% CI whisker and an optional chance marker. All values 0..1.
 function Bar({ label, sub, value, ci, chance, tone }) {
   return (
@@ -23,7 +32,10 @@ function Bar({ label, sub, value, ci, chance, tone }) {
 
 export default function Metrics() {
   const best = OLD_MODEL.find((m) => m.classes === 3);
-  const all10 = OLD_MODEL.find((m) => m.classes === 10);
+  const exactCount = CLIPS.filter((c) => c.corrected === c.ref).length;
+  const intentCount = CLIPS.filter((c) => c.corrected === c.ref || c.intentPreserved).length;
+  const intentRate = intentCount / CLIPS.length;
+  const intentCi = wilson(intentCount, CLIPS.length);
 
   return (
     <div className="metrics">
@@ -31,8 +43,8 @@ export default function Metrics() {
         <h2 className="mcard-title">Current model at a glance</h2>
         <div className="kpis">
           <div className="kpi">
-            <div className="kpi-value">{pct(N.exactCorrected.k / N.exactCorrected.n)}</div>
-            <div className="kpi-label">sentences fully right<br /><small>{N.exactCorrected.k}/{N.exactCorrected.n}, after LLM correction</small></div>
+            <div className="kpi-value">{pct(intentRate, 1)}</div>
+            <div className="kpi-label">core intent retained<br /><small>{intentCount}/{CLIPS.length} reviewed · {exactCount} exact</small></div>
           </div>
           <div className="kpi">
             <div className="kpi-value">{pct(N.werCorrected, 1)}</div>
@@ -48,49 +60,66 @@ export default function Metrics() {
           </div>
         </div>
         <p className="mnote">
-          Auto-AVSR through the real backend, {N.clips} clips from {N.speakers} speaker ({N.words} words), measured {N.measuredOn}.
-          The model never saw this speaker during training.
+          Saved Auto-AVSR evaluation: {N.clips} clips from {N.speakers} speaker ({N.words} words), measured {N.measuredOn}.
+          The speaker was unseen during training. The meaning score below is a separate review of these saved transcripts.
         </p>
       </section>
 
-      <section className="mcard">
-        <h2 className="mcard-title">Old prototype vs current app</h2>
-        <div className="mtable-wrap">
-          <table className="mtable">
-            <thead>
-              <tr><th scope="col"></th><th scope="col">Old prototype (v1)</th><th scope="col">Current app</th></tr>
-            </thead>
-            <tbody>
-              <tr><th scope="row">Model</th><td>ImageNet ResNet-18 + BiLSTM, trained by us</td><td>Auto-AVSR, pretrained on LRS3 (TED talks)</td></tr>
-              <tr><th scope="row">What it outputs</th><td>One of a fixed list of 2–10 phrases</td><td>Any English sentence (open vocabulary)</td></tr>
-              <tr><th scope="row">Best accuracy, new speakers</th><td>{pct(best.acc, 1)} picking from <strong>3</strong> phrases</td><td>{pct(N.exactCorrected.k / N.exactCorrected.n)} of whole sentences exactly right, from <strong>any</strong> sentence</td></tr>
-              <tr><th scope="row">With all 10 phrases</th><td>{pct(all10.acc)} (chance is 10%)</td><td>not limited to a list</td></tr>
-              <tr><th scope="row">Seen vs new speakers</th><td>{pct(best.seen, 1)} vs {pct(best.acc, 1)}: memorised faces</td><td>Tested only on a speaker it never saw</td></tr>
-              <tr><th scope="row">Word error rate</th><td>not applicable (classifier)</td><td>{pct(N.werCorrected, 1)} ({pct(N.werRaw, 1)} raw)</td></tr>
-              <tr><th scope="row">Alternatives shown</th><td>None</td><td>Top 5 guesses; right one is there {pct(N.inTop5.k / N.inTop5.n)} of the time</td></tr>
-              <tr><th scope="row">Test set</th><td>MIRACL-VC1, 3 unseen speakers, 60–300 clips</td><td>Our webcam, 1 speaker, 30 clips</td></tr>
-            </tbody>
-          </table>
+      <section className="mcard comparison-card">
+        <div className="comparison-heading">
+          <div>
+            <h2 className="mcard-title">Old prototype vs current app</h2>
+            <p className="mnote">Two approaches to lip reading, measured on different tasks and test sets.</p>
+          </div>
+          <span className="comparison-badge">Results at a glance</span>
         </div>
-      </section>
 
-      <section className="mcard">
-        <h2 className="mcard-title">Accuracy on new speakers</h2>
-        <p className="mnote">
-          Bars show accuracy; the darker band is the 95% confidence interval; the line marks the chance level for the old
-          classifiers. The old model only had to pick from a short list; the current one has to get the whole sentence
-          right with no list, which is a much harder task.
-        </p>
-        <div className="mbars">
-          <div className="mgroup-title">Old prototype: phrase picked from a list</div>
-          {OLD_MODEL.map((m) => (
-            <Bar key={m.model} label={`${m.classes} phrases`} sub={m.model} value={m.acc} ci={m.ci} chance={m.chance} tone="old" />
-          ))}
-          <div className="mgroup-title">Current app: whole sentence, any wording</div>
-          <Bar label="Exact, raw model" sub={`${N.exactRaw.k}/${N.exactRaw.n}`} value={N.exactRaw.k / N.exactRaw.n} ci={N.exactRaw.ci} tone="new" />
-          <Bar label="Exact, after LLM" sub={`${N.exactCorrected.k}/${N.exactCorrected.n}`} value={N.exactCorrected.k / N.exactCorrected.n} ci={N.exactCorrected.ci} tone="new" />
-          <Bar label="In top 5 guesses" sub={`${N.inTop5.k}/${N.inTop5.n}`} value={N.inTop5.k / N.inTop5.n} ci={N.inTop5.ci} tone="new" />
+        <div className="comparison-charts">
+          <div className="chart-panel">
+            <div className="chart-heading">
+              <span className="chart-icon old-icon">01</span>
+              <div><h3>Old prototype</h3><p>Choose the phrase from a fixed list</p></div>
+            </div>
+            <div className="chart-stat"><strong>{pct(best.acc, 1)}</strong><span>best result · 3 phrases</span></div>
+            <div className="mbars comparison-bars">
+              {OLD_MODEL.map((m) => (
+                <Bar key={m.model} label={`${m.classes} ${m.classes === 1 ? "phrase" : "phrases"}`} sub={`chance ${pct(m.chance)} · ${m.n} clips`} value={m.acc} ci={m.ci} chance={m.chance} tone="old" />
+              ))}
+            </div>
+            <div className="chart-legend"><span className="legend-fill old-legend" />accuracy <span className="legend-ci" />95% interval <span className="legend-chance" />chance</div>
+          </div>
+
+          <div className="chart-panel current-panel">
+            <div className="chart-heading">
+              <span className="chart-icon new-icon">02</span>
+              <div><h3>Current app</h3><p>Read any sentence, not a preset phrase</p></div>
+            </div>
+            <div className="chart-stat"><strong>{pct(intentRate, 1)}</strong><span>core intent retained · human reviewed</span></div>
+            <div className="mbars comparison-bars">
+              <Bar label="Intent retained" sub={`${intentCount}/${CLIPS.length} · reviewed`} value={intentRate} ci={intentCi} tone="new" />
+              <Bar label="Exact, raw model" sub={`${N.exactRaw.k}/${N.exactRaw.n} sentences`} value={N.exactRaw.k / N.exactRaw.n} ci={N.exactRaw.ci} tone="new" />
+              <Bar label="Exact wording" sub={`${exactCount}/${CLIPS.length} sentences`} value={exactCount / CLIPS.length} ci={N.exactCorrected.ci} tone="new-soft" />
+              <Bar label="Correct in top 5" sub={`${N.inTop5.k}/${N.inTop5.n} sentences`} value={N.inTop5.k / N.inTop5.n} ci={N.inTop5.ci} tone="new-soft" />
+            </div>
+            <div className="chart-legend"><span className="legend-fill new-legend" />share of test sentences <span className="legend-ci" />95% interval</div>
+          </div>
         </div>
+
+        <div className="comparison-bottom">
+          <div className="wer-panel">
+            <div><span className="eyebrow">WORD ERROR RATE <span>lower is better</span></span><p>How many words differ from what was said?</p></div>
+            <div className="wer-values">
+              <div><strong>{pct(N.werRaw, 1)}</strong><span>raw model</span></div>
+              <span className="wer-arrow" aria-hidden="true">→</span>
+              <div className="wer-improved"><strong>{pct(N.werCorrected, 1)}</strong><span>after correction</span></div>
+            </div>
+          </div>
+          <div className="scope-panel">
+            <div className="scope-item"><span className="scope-dot old-dot" /><div><strong>Old prototype</strong><span>ResNet-18 + BiLSTM · 2–10 preset phrases</span><small>MIRACL-VC1 · 3 unseen speakers · 60–300 clips</small></div></div>
+            <div className="scope-item"><span className="scope-dot new-dot" /><div><strong>Current app</strong><span>Auto-AVSR · open-vocabulary sentences</span><small>Webcam recordings · 1 unseen speaker · 30 clips</small></div></div>
+          </div>
+        </div>
+        <p className="comparison-caveat">These results are indicative, not a head-to-head benchmark: the models used different datasets and solved different tasks. The current test is small, so its confidence intervals are wide.</p>
       </section>
 
       <section className="mcard">
@@ -98,7 +127,7 @@ export default function Metrics() {
         <div className="mtable-wrap">
           <table className="mtable clips">
             <thead>
-              <tr><th scope="col">#</th><th scope="col">Said</th><th scope="col">Model read</th><th scope="col">After LLM</th><th scope="col">Top 5</th></tr>
+              <tr><th scope="col">#</th><th scope="col">Said</th><th scope="col">Model read</th><th scope="col">After LLM</th><th scope="col">Meaning review</th><th scope="col">Top 5</th></tr>
             </thead>
             <tbody>
               {CLIPS.map((c, i) => (
@@ -107,20 +136,21 @@ export default function Metrics() {
                   <td>{c.ref}</td>
                   <td className={c.raw === c.ref ? "ok" : "bad"}>{c.raw}</td>
                   <td className={c.corrected === c.ref ? "ok" : "bad"}>{c.corrected}</td>
+                  <td><span title={c.intentReason || (c.corrected === c.ref ? "Same normalized wording." : "Main request or statement changed.")} className={`meaning-tag ${c.corrected === c.ref ? "exact" : c.intentPreserved ? "intent" : "changed"}`}>{c.corrected === c.ref ? "exact" : c.intentPreserved ? "intent kept" : "changed"}</span></td>
                   <td>{c.inTop5 ? "yes" : "no"}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="mnote">Green: exactly right. Compared in lowercase without punctuation.</p>
+        <p className="mnote">Meaning review accepts a non-exact sentence when its central request or statement is retained. This is a human review of the saved 30 outputs; exact wording is shown separately.</p>
       </section>
 
       <section className="mcard">
         <h2 className="mcard-title">Read these numbers with care</h2>
         <ul className="mcaveats">
           <li>The two models were tested on different data and different tasks, so the comparison is indicative, not head-to-head.</li>
-          <li>The current numbers come from one speaker and 30 sentences. The confidence intervals are wide (about ±17 points).</li>
+          <li>The current numbers come from one speaker and 30 saved sentences. The meaning-preserved score is a human review, not a fresh model run; the confidence intervals are wide.</li>
           <li>The LLM step was run without chat history. In the app it gets the last 5 sentences, which can help or hurt.</li>
           <li>Old numbers are from <code>legacy/ANALYSIS.md</code>; the best old result was picked after trying several phrase subsets, so it is optimistic.</li>
         </ul>
