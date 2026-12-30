@@ -18,6 +18,8 @@ browser (React) ──video clip──► FastAPI /transcribe ──► ffmpeg 2
 - **Result**: the corrected sentence, the raw lip-read text under it, model and total time, and
   **"Did you mean"** chips built from the model's top guesses (click one to replace the sentence).
 - **Listen**: the other person speaks; the browser's speech recognition adds their words to the chat.
+- **Talk with AI**: switch the conversation from Person to AI and lip-read (or typed) sentences are
+  answered by an AI in the same panel. Needs `LLM_API_KEY`; the chat text is sent to Groq.
 - **Status and errors**: a pill shows whether the model is online, the mock is running or the backend
   is offline; problems (no face found, clip too short or long, backend unreachable…) show a plain-language fix.
 

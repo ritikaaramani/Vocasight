@@ -30,6 +30,19 @@ Response `200 application/json`:
 | `corrected`  | str   | LLM's pick/minimal repair of `nbest` using `history`, in sentence case with punctuation. Equals `raw` if no `LLM_API_KEY` is set or the LLM fails or takes over 3 s. |
 | `time_taken` | float | Seconds spent in `engine.transcribe` (model inference only). |
 
+## `POST /chat`
+
+One AI reply to a text conversation. Independent of lip reading. The backend keeps no history, so
+send the conversation each time (the last 20 messages are used).
+
+Request: `application/json`; the last message must be from the user.
+
+```json
+{ "messages": [{ "role": "user", "content": "Hi, how are you?" }] }
+```
+
+`role` is `user` or `assistant`. Response `200`: `{"reply": "I'm doing well, thanks! How are you?"}`
+
 ## Errors
 
 Any non-2xx response has this body:
@@ -46,6 +59,11 @@ Any non-2xx response has this body:
 | 422    | `bad_video`         | ffmpeg could not read/convert the clip. |
 | 422    | `no_face`           | No face detected in any frame of the clip (`engine.FaceNotFoundError`). Ask the user to face the camera and retry. |
 | 500    | `transcribe_failed` | The model raised an error. |
+| 400    | `bad_messages`      | `/chat`: the last message is not from the user. |
+| 429    | `ai_busy`           | `/chat`: the AI provider's rate limit was reached. |
+| 502    | `ai_failed`         | `/chat`: the AI provider failed or returned nothing. |
+| 503    | `ai_not_configured` | `/chat`: `LLM_API_KEY` is missing or rejected. |
+| 504    | `ai_timeout`        | `/chat`: no answer within 20 s. |
 | 503    | `model_not_ready`   | Engine not wired in yet / weights missing. |
 
 FastAPI's own validation errors (e.g. missing `video` field) come back as 422 with FastAPI's default `{"detail": ...}` body.

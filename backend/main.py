@@ -32,6 +32,7 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 
 import engine  # noqa: E402
+from backend.chat import router as chat_router  # noqa: E402
 from eval.correct import correct  # noqa: E402
 
 TARGET_FPS = 25
@@ -67,6 +68,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(chat_router)
 
 
 class ClipError(Exception):

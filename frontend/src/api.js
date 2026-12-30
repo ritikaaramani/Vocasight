@@ -48,3 +48,24 @@ export async function health() {
     return null;
   }
 }
+
+/** POST /chat. messages: [{ role: "user" | "assistant", content }]. Resolves to the reply text. Throws ApiError. */
+export async function askAi(messages, signal) {
+  let res;
+  try {
+    res = await fetch(`${API_BASE_URL}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    });
+  } catch (e) {
+    if (e.name === "TimeoutError") throw new ApiError("ai_timeout", "The AI took too long to answer.");
+    throw new ApiError("network", `Cannot reach ${API_BASE_URL}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.reply) {
+    throw new ApiError(data?.error?.code || "server", data?.error?.message || `Request failed (${res.status})`, res.status);
+  }
+  return data.reply;
+}

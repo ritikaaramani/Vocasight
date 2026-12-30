@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { API_BASE_URL, ApiError, health, transcribeClip } from "./api.js";
 import Metrics from "./Metrics.jsx";
 import HowItWorks from "./HowItWorks.jsx";
-import { AudioLines, CircleAlert, Ear, MessageSquare, Mic, MoveHorizontal, ScanFace, Smile, Square, Sun, X } from "lucide-react";
+import { AiEmpty, AiStatus, Composer, useAiReply } from "./AiChat.jsx";
+import { AudioLines, CircleAlert, Ear, MessageSquare, Mic, MoveHorizontal, Pencil, ScanFace, Smile, Square, Sun, X } from "lucide-react";
 
 const MAX_SECONDS = 15;
 // The backend rejects clips over 15.0 s (measured after conversion) and MediaRecorder adds a
@@ -76,7 +77,16 @@ export default function App() {
   const [elapsed, setElapsed] = useState(0);
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
-  const [messages, setMessages] = useState([]);
+  // Two separate conversations. Lip reading adds to whichever one is open; switching is
+  // locked while recording, reading or listening so a sentence can't land in the wrong one.
+  const [chatWith, setChatWith] = useState("person"); // person | ai
+  const [personMessages, setPersonMessages] = useState([]);
+  const [aiMessages, setAiMessages] = useState([]);
+  const withAi = chatWith === "ai";
+  const messages = withAi ? aiMessages : personMessages;
+  const setMessages = withAi ? setAiMessages : setPersonMessages;
+  const ai = useAiReply(aiMessages, setAiMessages, () => nextId++);
+  const [undone, setUndone] = useState(null); // last message taken back with Edit
   const [error, setError] = useState(null); // {code,title,hint,detail}
   const [backend, setBackend] = useState("checking"); // checking | real | mock | offline
 
@@ -136,7 +146,7 @@ export default function App() {
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, phase, interim]);
+  }, [messages, phase, interim, ai.thinking, ai.error]);
 
   function history() {
     return messagesRef.current.slice(-HISTORY_SIZE).map((m) => m.text);
@@ -204,6 +214,24 @@ export default function App() {
     setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, text: sentence } : m)));
   }
 
+  // Correcting a sentence in the AI chat makes the AI answer the corrected one instead.
+  function pickAiGuess(id, sentence) {
+    setAiMessages((ms) => {
+      const i = ms.findIndex((m) => m.id === id);
+      return i < 0 ? ms : [...ms.slice(0, i), { ...ms[i], text: sentence }];
+    });
+  }
+
+  // Edit: take my latest message back so it can be recorded (or typed) again. In the AI chat its
+  // answer goes too; in the Person chat what the other person said stays.
+  function undoLast(m) {
+    const i = messages.indexOf(m);
+    const rest = withAi ? messages.slice(0, i) : messages.filter((x) => x !== m);
+    setError(null);
+    setUndone({ id: m.id, text: m.text, before: messages, rest });
+    setMessages(rest);
+  }
+
   function toggleListen() {
     if (!SpeechRecognition) return;
     if (listening) {
@@ -249,6 +277,10 @@ export default function App() {
 
   const recording = phase === "recording";
   const reading = phase === "reading";
+  const busy = phase !== "idle" || listening;
+  const lastMine = messages.findLast((m) => m.from === "me")?.id;
+  // Only while this conversation is exactly as Edit left it; any new message ends it.
+  const redo = undone?.rest === messages ? undone : null;
 
   return (
     <div className="app">
@@ -313,8 +345,8 @@ export default function App() {
             <button
               className={`listen ${listening ? "on" : ""}`}
               onClick={toggleListen}
-              disabled={!SpeechRecognition || recording}
-              title={SpeechRecognition ? "The other person speaks; their words appear in the chat" : "Speech recognition needs Chrome or Edge"}
+              disabled={!SpeechRecognition || recording || withAi}
+              title={withAi ? "Listen is for talking with a person" : SpeechRecognition ? "The other person speaks; their words appear in the chat" : "Speech recognition needs Chrome or Edge"}
             >
               <Ear aria-hidden="true" />
               {listening ? "Listening… (tap to stop)" : "Listen"}
@@ -344,8 +376,19 @@ export default function App() {
         </section>
 
         <section className="chat" aria-live="polite">
-          <h2 className="chat-title">Conversation</h2>
-          {messages.length === 0 && !reading && !interim && (
+          <div className="chat-head">
+            <h2 className="chat-title">Conversation</h2>
+            {withAi && messages.length > 0 && (
+              <button className="chat-clear" onClick={() => setAiMessages([])} disabled={busy}>New chat</button>
+            )}
+            <div className="chat-switch" role="group" aria-label="Talk with">
+              {[["person", "Person"], ["ai", "AI"]].map(([key, label]) => (
+                <button key={key} aria-pressed={chatWith === key} onClick={() => setChatWith(key)} disabled={busy}>{label}</button>
+              ))}
+            </div>
+          </div>
+          {withAi && messages.length === 0 && !reading && !redo && <AiEmpty />}
+          {!withAi && messages.length === 0 && !reading && !interim && !redo && (
             <div className="empty">
               <MessageSquare className="empty-icon" aria-hidden="true" />
               <p><strong>Press Record</strong>, say one short sentence, then press Stop.</p>
@@ -354,9 +397,23 @@ export default function App() {
           )}
 
           {messages.map((m) =>
-            m.from === "me" ? <MyMessage key={m.id} m={m} onPick={pickGuess} /> : (
+            m.from === "me" ? (
+              // AI chat: only the latest sentence can be corrected, so earlier answers stay valid.
+              <div key={m.id} className="mine">
+                {m.typed ? (
+                  <div className="msg me"><div className="text">{m.text}</div></div>
+                ) : (
+                  <MyMessage m={withAi && m.id !== lastMine ? { ...m, corrected: m.text, nbest: [] } : m} onPick={withAi ? pickAiGuess : pickGuess} />
+                )}
+                {m.id === lastMine && (
+                  <button className="edit-btn" onClick={() => undoLast(m)} disabled={busy} title="Take this back and record it again">
+                    <Pencil aria-hidden="true" /> Edit
+                  </button>
+                )}
+              </div>
+            ) : (
               <div key={m.id} className="msg them">
-                <div className="who">Heard</div>
+                <div className="who">{m.from === "ai" ? "AI" : "Heard"}</div>
                 <div className="text">{m.text}</div>
               </div>
             )
@@ -374,6 +431,19 @@ export default function App() {
               <div className="raw">Reading lips…</div>
             </div>
           )}
+          {withAi && !reading && <AiStatus ai={ai} />}
+          {redo && !reading && (
+            <div className="redo">
+              <span><strong>Press Record</strong> to say it again, or fix the text below.</span>
+              <button className="chip" onClick={() => setMessages(redo.before)} disabled={busy}>Put it back</button>
+            </div>
+          )}
+          <Composer
+            key={`${chatWith}-${redo?.id ?? ""}`}
+            initialText={redo?.text}
+            disabled={busy || (withAi && ai.thinking)}
+            onSend={(text) => setMessages((ms) => [...ms, { id: nextId++, from: "me", typed: true, text }])}
+          />
           <div ref={chatEndRef} />
         </section>
       </main>

@@ -68,6 +68,12 @@ async def transcribe_endpoint(video: UploadFile = File(...), history: str | None
     return {"raw": nbest[0], "nbest": nbest, "corrected": corrected, "time_taken": round(delay, 3)}
 
 
+@app.post("/chat")
+async def chat_endpoint(body: dict):
+    await asyncio.sleep(0.7)
+    return {"reply": f"(mock AI) You said: {body['messages'][-1]['content']}"}
+
+
 if __name__ == "__main__":
     import uvicorn
 
