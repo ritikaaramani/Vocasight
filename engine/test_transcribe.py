@@ -32,8 +32,9 @@ def main() -> int:
             failures += 1
             print(f"{clip.name}: FAILED {type(exc).__name__}: {exc}\n")
             continue
-        assert set(res) == {"raw", "nbest", "time_taken"}, res
+        assert set(res) == {"raw", "nbest", "scores", "time_taken"}, res
         assert res["nbest"] and res["nbest"][0] == res["raw"] and len(res["nbest"]) <= 5, res
+        assert len(res["scores"]) == len(res["nbest"]), res
         print(f"{clip.name}  ({res['time_taken']:.2f}s)")
         print(f"  raw:   {res['raw']}")
         for i, hyp in enumerate(res["nbest"], 1):

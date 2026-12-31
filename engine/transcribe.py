@@ -1,11 +1,11 @@
 """Transcribe a silent video of a speaker's lips into text using Auto-AVSR.
 
 Public API (see docs/api.md):
-    transcribe(video_path) -> {"raw": str, "nbest": [str, ...], "time_taken": float}
+    transcribe(video_path) -> {"raw": str, "nbest": [str, ...], "scores": [float, ...], "time_taken": float}
 
 Runs the pretrained LRS3 visual-only model (LRS3_V_WER19.1) + English subword LM
 from third_party/Visual_Speech_Recognition_for_Multiple_Languages, with the
-MediaPipe face detector. Needs the ~/.venvs/vocasight env (see engine/README.md).
+MediaPipe face detector. If engine/usr2.py is set up, its guesses are combined with these. Needs the ~/.venvs/vocasight env (see engine/README.md).
 
 The model is loaded lazily on the first transcribe() call and cached, so
 importing this module is cheap and never fails, even without torch or weights.
@@ -15,9 +15,12 @@ Call load_model() at server startup to pay the ~5 s load up front.
 from __future__ import annotations
 
 import builtins
+import concurrent.futures
 import functools
 import json
+import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +32,8 @@ from configparser import ConfigParser
 from fractions import Fraction
 from pathlib import Path
 
+from engine import usr2
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VSR_REPO = REPO_ROOT / "third_party" / "Visual_Speech_Recognition_for_Multiple_Languages"
 CONFIG_FILE = VSR_REPO / "configs" / "LRS3_V_WER19.1.ini"
@@ -37,6 +42,13 @@ LM_DIR = VSR_REPO / "benchmarks" / "LRS3" / "language_models" / "lm_en_subword"
 
 TARGET_FPS = 25
 NBEST = 5
+SEARCH_NBEST = 20  # guesses taken from each model before combining
+# Share of the big model in the combined score. On 60 clips of two speakers 0.2-0.35 beat either
+# model alone (one speaker: 8% of words wrong, against 11% and 18%).
+BIG_MODEL_WEIGHT = 0.2
+BIG_MODEL_ENV = "VSR_BIG_MODEL"  # set to 0 to use Auto-AVSR alone
+
+log = logging.getLogger("uvicorn.error.vocasight.engine")
 
 # Child processes (ffmpeg, any helper scripts) inherit UTF-8 mode. NOTE: this does
 # not change open() in *this* interpreter (UTF-8 mode is fixed at startup); the
@@ -60,6 +72,43 @@ def _utf8_open(file, mode="r", *args, **kwargs):
     if "b" not in mode and "encoding" not in kwargs and len(args) < 2:
         kwargs["encoding"] = "utf-8"
     return builtins.open(file, mode, *args, **kwargs)
+
+
+def _big_model_wanted() -> bool:
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv(REPO_ROOT / ".env")
+    except ImportError:
+        pass
+    return os.environ.get(BIG_MODEL_ENV, "1").strip() != "0"
+
+
+def _spelling(text: str) -> str:
+    """Lowercase, and join words the models write in two parts."""
+    return re.sub(r"\bto (day|night|morrow)\b", r"to\1", text.lower())
+
+
+def _best_scores(hyps: list[tuple[str, float]]) -> dict[str, float]:
+    """Best score per distinct spelling."""
+    out: dict[str, float] = {}
+    for text, score in hyps:
+        text = _spelling(text)
+        if text:
+            out[text] = max(score, out.get(text, float("-inf")))
+    return out
+
+
+def combine(main: list[tuple[str, float]], big: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    """Weighted average of the two models' log scores, best first.
+
+    A guess missing from one list gets that list's lowest score.
+    """
+    a, b = _best_scores(main), _best_scores(big)
+    if a and b:
+        low_a, low_b, w = min(a.values()), min(b.values()), BIG_MODEL_WEIGHT
+        a = {t: (1 - w) * a.get(t, low_a) + w * b.get(t, low_b) for t in {**a, **b}}
+    return sorted((a or b).items(), key=lambda item: -item[1])
 
 
 class _Engine:
@@ -96,7 +145,7 @@ class _Engine:
             the upstream infer() just keeps [:1].
             """
 
-            def infer_nbest(self, data, n: int = NBEST) -> list[tuple[str, float]]:
+            def infer_nbest(self, data, n: int = SEARCH_NBEST) -> list[tuple[str, float]]:
                 with torch.no_grad():
                     enc_feats = self.model.encode(data.to(self.device))
                     hyps = self.beam_search(enc_feats)
@@ -133,15 +182,35 @@ class _Engine:
             device=self.device,
         )
 
+        self.big: usr2.BigModel | None = None
+        if self.device.type == "cuda" and usr2.available() and _big_model_wanted():
+            try:
+                self.big = usr2.BigModel(self.device)
+                log.info("USR 2.0 Huge loaded; combining both models")
+            except Exception as exc:  # e.g. not enough GPU memory: Auto-AVSR works alone
+                log.warning("USR 2.0 not loaded (%s: %s); using Auto-AVSR alone", type(exc).__name__, str(exc)[:300])
+                torch.cuda.empty_cache()
+
     def run(self, clip: Path, name: str) -> list[tuple[str, float]]:
-        with warnings.catch_warnings():
+        """Guesses of both models combined, best first."""
+        with warnings.catch_warnings(), concurrent.futures.ThreadPoolExecutor(1) as pool:
             warnings.simplefilter("ignore")  # torchvision read_video deprecation spam
+            # Each model needs its own face alignment; both run on the CPU, so do them side by side.
+            big_crops = pool.submit(self.big.crop, clip) if self.big else None
             try:
                 landmarks = self.detector(str(clip))
             except AssertionError as exc:  # upstream: assert ..., "Cannot detect any frames in the video"
                 raise FaceNotFoundError(f"No face detected in any frame of {name}") from exc
             data = self.dataloader.load_data(str(clip), landmarks)
-        return self.model.infer_nbest(data)
+            main = self.model.infer_nbest(data)
+            big: list[tuple[str, float]] = []
+            if big_crops:
+                try:
+                    crops = big_crops.result()
+                    big = self.big.nbest(crops, SEARCH_NBEST) if crops is not None else []
+                except Exception:
+                    log.exception("USR 2.0 failed on %s; using Auto-AVSR alone", name)
+        return combine(main, big)
 
 
 _load_lock = threading.Lock()
@@ -177,7 +246,7 @@ def _fps(video: Path) -> Fraction | None:
 def _to_25fps(src: Path, dst: Path) -> None:
     """Same conversion as backend/main.py: 25 fps H.264 mp4, no audio."""
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
-           "-r", str(TARGET_FPS), "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(dst)]
+           "-r", str(TARGET_FPS), "-an", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", str(dst)]
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         raise ValueError(f"ffmpeg could not convert {src.name}: {res.stderr.strip()[:300]}")
@@ -187,7 +256,7 @@ def transcribe(video_path: str | Path) -> dict:
     """Lip-read one clip showing one face.
 
     Returns {"raw": best text, "nbest": up to 5 distinct hypotheses (best first),
-    "time_taken": seconds}. Text is lowercase without punctuation. time_taken covers
+    "scores": their log scores (same order), "time_taken": seconds}. Text is lowercase without punctuation. time_taken covers
     fps conversion (if needed), face detection, cropping and decoding; it excludes the
     one-time model load.
 
@@ -217,9 +286,12 @@ def transcribe(video_path: str | Path) -> dict:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
 
-    nbest = [text.lower() for text, _ in hyps]
+    hyps = hyps[:NBEST]
+    nbest = [text for text, _ in hyps]
+    scores = [round(float(score), 3) for _, score in hyps]
     return {
         "raw": nbest[0] if nbest else "",
         "nbest": nbest,
+        "scores": scores,
         "time_taken": round(time.perf_counter() - start, 3),
     }

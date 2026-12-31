@@ -11,6 +11,8 @@ const MAX_SECONDS = 15;
 const AUTO_STOP_SECONDS = 14.5;
 const MIN_SECONDS = 0.5;
 const HISTORY_SIZE = 5;
+// Small or heavily compressed video costs a lot of lip-reading accuracy.
+const VIDEO_BITS_PER_SECOND = 8_000_000;
 
 const SpeechRecognition =
   typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -99,7 +101,7 @@ export default function App() {
       return;
     }
     navigator.mediaDevices
-      .getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } }, audio: false })
+      .getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false })
       .then((stream) => {
         streamRef.current = stream;
         if (videoRef.current) videoRef.current.srcObject = stream;
@@ -158,7 +160,7 @@ export default function App() {
     chunksRef.current = [];
     const mimeType = pickMimeType();
     // The stream itself is not mirrored; only the <video> preview is (CSS). The backend gets real orientation.
-    const rec = new MediaRecorder(streamRef.current, mimeType ? { mimeType } : undefined);
+    const rec = new MediaRecorder(streamRef.current, { ...(mimeType && { mimeType }), videoBitsPerSecond: VIDEO_BITS_PER_SECOND });
     rec.ondataavailable = (e) => e.data.size && chunksRef.current.push(e.data);
     rec.onstop = () => {
       const seconds = (performance.now() - rec.startedAt) / 1000;

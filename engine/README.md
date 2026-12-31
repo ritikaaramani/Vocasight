@@ -101,6 +101,18 @@ Timings for the 3.1 s clip (77 frames):
 So `transcribe()` should load the model once at import (as planned), so that each request
 costs only the ~5.7 s of per-clip inference. Landmarks and crop are CPU-bound and take about 60% of that.
 
+## Optional second model: USR 2.0 Huge
+
+`engine/usr2.py` runs [USR 2.0](https://github.com/ahaliassos/usr2) next to Auto-AVSR and
+`transcribe.py` combines their guesses. On our clips the pair beats either model alone. It loads by
+itself when these are present (needs CUDA; both models take ~4 GB of GPU memory):
+
+1. `git clone https://github.com/ahaliassos/usr2 third_party/usr2`
+2. Download "Huge (high-resource)" (7.6 GB) from that repo's README to `models/usr2/huge.pth`.
+
+Without them, or if it does not fit on the GPU, Auto-AVSR works alone. Turn it off with
+`VSR_BIG_MODEL=0` in `.env`. The code is MIT; whether that covers the weights is not stated.
+
 ## Notes
 - Input to `transcribe()` is a 25 fps mp4; `backend/main.py` converts uploads with ffmpeg.
 - Weights (`*.pth`, `*.pt`) and `models/` are gitignored — never commit them.
